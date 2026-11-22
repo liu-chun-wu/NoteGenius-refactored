@@ -7,6 +7,19 @@ class TagSerializer(serializers.ModelSerializer):
         model = Tag
         fields = ['id', 'name']
 
+    def validate_name(self, value):
+        # `value` is already trimmed by CharField; comparison is case-sensitive.
+        request = self.context.get('request')
+        user_id = request.session.get('user_id') if request else None
+        if not user_id:
+            return value
+        duplicates = Tag.objects.filter(user_id=user_id, name=value)
+        if self.instance is not None:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError('此標籤名稱已存在')
+        return value
+
 
 class NoteImageSerializer(serializers.ModelSerializer):  # ✅ 新增 NoteImage 序列化器
     class Meta:
