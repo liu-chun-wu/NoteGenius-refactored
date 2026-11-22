@@ -1,0 +1,201 @@
+# Slice CI (final-project decisions D31, D32, D33; guide Procedure K).
+# Pull request opened or updated: tests with coverage, mutation testing, both LLM reviews.
+# Push to main (merged PR): tests with coverage, mutation testing.
+# Mutation and review run for slice branches (slice-*); coverage and mutation never fail the run (D10, D31).
+name: Slice CI
+on:
+  pull_request:
+    types: [opened, synchronize]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+env:
+  BACKEND_DIR: backend
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install locked dependencies
+        run: python -m pip install -r requirements-test.lock.txt
+      - name: Check dependencies
+        run: python -m pip check
+      - name: Django checks
+        working-directory: ${{ env.BACKEND_DIR }}
+        run: python manage.py check --settings=Test.settings_test
+      - name: Test with coverage
+        working-directory: ${{ env.BACKEND_DIR }}
+        run: python -m coverage run --branch --source=app01 -m pytest -q --junitxml=junit.xml
+      - name: Export coverage
+        if: always()
+        working-directory: ${{ env.BACKEND_DIR }}
+        run: |
+          python -m coverage json -o coverage.json
+          python -m coverage report --show-missing > coverage-summary.txt
+          python -m coverage report --show-missing --include='app01/models.py,app01/serializers.py,app01/views.py,app01/permissions.py' > coverage-scope.txt
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests
+          path: |
+            ${{ env.BACKEND_DIR }}/junit.xml
+            ${{ env.BACKEND_DIR }}/coverage.json
+            ${{ env.BACKEND_DIR }}/coverage-summary.txt
+            ${{ env.BACKEND_DIR }}/coverage-scope.txt
+          if-no-files-found: warn
+
+  mutation:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'slice-')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Locate the attempt's mutation target
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            CFG=$(git diff --name-only HEAD~1 HEAD | grep -E '^review-input/[^/]+/attempt-[0-9]+/mutation.json$' | sort | tail -1 || true)
+            test -n "$CFG" || { echo "::error::PR head is not a TDD-result commit with mutation.json (guide F6)"; exit 1; }
+          else
+            CFG=$(git diff --name-only "${{ github.event.before }}" HEAD 2>/dev/null | grep -E '^review-input/[^/]+/attempt-[0-9]+/mutation.json$' | sort | tail -1 || true)
+            if [ -z "$CFG" ]; then echo "::notice::No slice merged in this push; mutation testing skipped"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
+          fi
+          echo "CFG=$CFG" >> "$GITHUB_ENV"
+          echo "TARGET=$(jq -r .target "$CFG")" >> "$GITHUB_ENV"
+          echo "AGENT_TESTS=$(jq -r .tests "$CFG")" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: env.SKIP != '1'
+        with:
+          python-version: '3.11'
+      - name: Install locked dependencies
+        if: env.SKIP != '1'
+        run: python -m pip install -r requirements-test.lock.txt
+      - name: Run mutmut
+        if: env.SKIP != '1'
+        working-directory: ${{ env.BACKEND_DIR }}
+        run: |
+          cat > pyproject.toml <<EOF
+          [tool.mutmut]
+          source_paths = ["app01/"]
+          only_mutate = ["$TARGET"]
+          do_not_mutate = ["app01/tests/*", "app01/migrations/*"]
+          also_copy = ["Test/", "pytest.ini", "conftest.py", "manage.py"]
+          pytest_add_cli_args_test_selection = ["$AGENT_TESTS"]
+          use_git_change_detection = false
+          EOF
+          mkdir -p mutation-out
+          cp pyproject.toml mutation-out/
+          {
+            echo "config $CFG; target $TARGET; tests $AGENT_TESTS"
+            echo "mutmut $(mutmut --version | awk '{print $NF}')"
+            echo "target sha256 $(sha256sum "$TARGET" | cut -d' ' -f1)"
+            echo "== unmutated run"; python -m pytest "$AGENT_TESTS" -q -p no:cacheprovider | tail -1
+          } > mutation-out/summary.txt
+          start=$(date +%s)
+          timeout 120m mutmut run > mutation-out/run-console.log 2>&1 || echo "mutmut run exit $?" >> mutation-out/summary.txt
+          echo "elapsed_seconds $(( $(date +%s) - start ))" >> mutation-out/summary.txt
+          mutmut results --all true > mutation-out/results.txt 2>&1 || true
+          mkdir -p mutation-out/survivors
+          grep -E ": (survived|no tests)" mutation-out/results.txt | sed 's/:.*//' | while read -r m; do
+            mutmut show "$m" > "mutation-out/survivors/$m.diff" 2>&1 || true
+          done
+          echo "== status counts" >> mutation-out/summary.txt
+          sed -nE 's/.*:[[:space:]]*([a-z][a-z ]*[a-z])[[:space:]]*$/\1/p' mutation-out/results.txt | sort | uniq -c >> mutation-out/summary.txt
+          cat mutation-out/summary.txt
+      - name: Upload mutation evidence
+        if: always() && env.SKIP != '1'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation
+          path: ${{ env.BACKEND_DIR }}/mutation-out/
+
+  review:
+    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'slice-')
+    needs: [tests, mutation]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        reviewer: [code-reviewer, pr-test-analyzer]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      # Reviewers receive only this run's test and mutation results, never another review (D29, D32).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests
+          path: ci-results/tests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation
+          path: ci-results/mutation
+      - name: Install Claude Code (version recorded in D05)
+        run: npm install -g @anthropic-ai/claude-code@2.1.326
+      - name: Build the review packet
+        run: |
+          set -euo pipefail
+          TDD=$(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '^review-input/[^/]+/attempt-[0-9]+/tdd-check.json$' || true)
+          test -n "$TDD" || { echo "::error::PR head is not a TDD-result commit (guide F6)"; exit 1; }
+          INPUT=$(dirname "$TDD")
+          START=$(jq -r .start_sha "$TDD")
+          CAND=$(jq -r .candidate_sha "$TDD")
+          ATTEMPT=$(jq -r .attempt_id "$TDD")
+          REVIEW="$RUNNER_TEMP/review"
+          mkdir -p "$REVIEW/packet/candidate"
+          cp -r .github/review/.claude "$REVIEW/.claude"
+          git diff "$START" "$CAND" > "$REVIEW/packet/candidate.diff"
+          git archive "$CAND" backend | tar -x -C "$REVIEW/packet/candidate"
+          cp -r "$INPUT" "$REVIEW/packet/review-input"
+          cp -r ci-results "$REVIEW/packet/ci-results"
+          (cd "$REVIEW/packet" && find . -type f | sort | xargs sha256sum > "$RUNNER_TEMP/manifest.txt" && mv "$RUNNER_TEMP/manifest.txt" MANIFEST.md)
+          { echo "REVIEW=$REVIEW"; echo "CAND=$CAND"; echo "ATTEMPT=$ATTEMPT"; echo "TDD_RESULT=$(git rev-parse HEAD)"; } >> "$GITHUB_ENV"
+      - name: Run the reviewer
+        working-directory: ${{ env.REVIEW }}
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -o pipefail
+          claude -p "$(cat "$GITHUB_WORKSPACE/.github/review/review-prompt.txt")" \
+            --agent "${{ matrix.reviewer }}" --tools "Read" \
+            --model claude-opus-5-5 --effort high \
+            --setting-sources project --strict-mcp-config \
+            --permission-prompts none \
+            --output-format stream-json --verbose < /dev/null > review.jsonl
+          jq -r 'select(.type=="result") | .result' review.jsonl > review.md
+          test -s review.md
+      - name: Post the review comment
+        working-directory: ${{ env.REVIEW }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "**${{ matrix.reviewer }}** · ${ATTEMPT} · candidate \`${CAND}\` · TDD result \`${TDD_RESULT}\`"
+            echo
+            cat review.md
+          } > comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file comment.md
+      - name: Upload the review transcript
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-${{ matrix.reviewer }}
+          path: |
+            ${{ env.REVIEW }}/review.jsonl
+            ${{ env.REVIEW }}/review.md
+          if-no-files-found: warn

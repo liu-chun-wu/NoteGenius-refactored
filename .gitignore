@@ -19,3 +19,10 @@ env/
 
 node_modules/
 media/
+# Agentic TDD workspace (final project)
+.agent-input/
+.agent-evidence/
+.cc-writes/
+.coverage
+.pytest_cache/
+mutants/

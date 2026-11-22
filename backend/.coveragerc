@@ -1,0 +1,10 @@
+[run]
+branch = True
+source = app01
+omit =
+    */migrations/*
+    */tests/*
+    */tests.py
+
+[report]
+show_missing = True
