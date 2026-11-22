@@ -135,9 +135,16 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      # Reviewers receive only this run's test and mutation results, never another review (D29, D32).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ci-results
+          name: tests
+          path: ci-results/tests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation
+          path: ci-results/mutation
       - name: Install Claude Code (version recorded in D05)
         run: npm install -g @anthropic-ai/claude-code@2.1.326
       - name: Build the review packet
