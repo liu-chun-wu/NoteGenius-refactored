@@ -2,6 +2,7 @@
 # Pull request opened or updated: tests with coverage, mutation testing, both LLM reviews.
 # Push to main (merged PR): tests with coverage, mutation testing.
 # Mutation and review run for slice branches (slice-*); coverage and mutation never fail the run (D10, D31).
+# The mutation summary splits mutants into the functions the attempt changed and the rest of the module (D37).
 name: Slice CI
 on:
   pull_request:
@@ -111,6 +112,15 @@ jobs:
           done
           echo "== status counts" >> mutation-out/summary.txt
           sed -nE 's/.*:[[:space:]]*([a-z][a-z ]*[a-z])[[:space:]]*$/\1/p' mutation-out/results.txt | sort | uniq -c >> mutation-out/summary.txt
+          # Split by scope: functions the attempt changed versus the rest of the module.
+          INPUT="$GITHUB_WORKSPACE/$(dirname "$CFG")"
+          START=$(jq -r .start_sha "$INPUT/tdd-check.json")
+          CAND=$(jq -r .candidate_sha "$INPUT/tdd-check.json")
+          git -C "$GITHUB_WORKSPACE" show "$START:backend/$TARGET" > mutation-out/target-at-start.py 2>/dev/null || : > mutation-out/target-at-start.py
+          git -C "$GITHUB_WORKSPACE" show "$CAND:backend/$TARGET" > mutation-out/target-at-candidate.py
+          python "$GITHUB_WORKSPACE/.github/scripts/mutation-split.py" mutation-out/results.txt "$TARGET" \
+            mutation-out/target-at-start.py mutation-out/target-at-candidate.py \
+            -o mutation-out/mutation-split.json >> mutation-out/summary.txt
           cat mutation-out/summary.txt
       - name: Upload mutation evidence
         if: always() && env.SKIP != '1'
