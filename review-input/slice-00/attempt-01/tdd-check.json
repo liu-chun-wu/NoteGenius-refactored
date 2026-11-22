@@ -1,0 +1,74 @@
+{
+  "tool": "operator/tdd-check.py",
+  "generated_at": "2026-11-22T15:27:59.307070+00:00",
+  "slice_id": "slice-00",
+  "attempt_id": "attempt-01",
+  "start_sha": "03d2fda96fa82b93ee24bb1267b023ee6ce72105",
+  "candidate_sha": "ac0a8804e9b8389c2ef41be8320e81207cfd5ebc",
+  "records": 7,
+  "red_records": 3,
+  "green_records": 3,
+  "implementation_files_changed": [
+    "app01/permissions.py"
+  ],
+  "test_counts": {
+    "behavior-development/valid-behavioral-failure": 3
+  },
+  "red_observation": {
+    "behavior_cycles": 3,
+    "valid_red": 3
+  },
+  "checks": {
+    "red_runs_on_start_implementation": true,
+    "red_before_first_implementation_change": true,
+    "tests_unchanged_after_implementation_began": true,
+    "log_consistent_with_exit_codes": true,
+    "valid_red_has_green": true,
+    "no_behavior_test_green_at_red_gate": true,
+    "regression_after_last_green": true,
+    "every_red_record_logged": true,
+    "candidate_matches_last_record": true
+  },
+  "tests": [
+    {
+      "test_id": "app01/tests/agent/slice_00/test_rehearsal.py::test_r1_owner_session_is_owner",
+      "requirement_ids": [
+        "S0-R1"
+      ],
+      "kind": "behavior-development",
+      "red_record": "R1-01-red",
+      "red_classification": "valid-behavioral-failure",
+      "green_record": "R1-01-green",
+      "red_exit": 1,
+      "green_exit": 0
+    },
+    {
+      "test_id": "app01/tests/agent/slice_00/test_rehearsal.py::test_r1_other_session_is_not_owner",
+      "requirement_ids": [
+        "S0-R1"
+      ],
+      "kind": "behavior-development",
+      "red_record": "R1-02-red",
+      "red_classification": "valid-behavioral-failure",
+      "green_record": "R1-02-green",
+      "red_exit": 1,
+      "green_exit": 0
+    },
+    {
+      "test_id": "app01/tests/agent/slice_00/test_rehearsal.py::test_r1_anonymous_session_is_not_owner",
+      "requirement_ids": [
+        "S0-R1"
+      ],
+      "kind": "behavior-development",
+      "red_record": "R1-03-red",
+      "red_classification": "valid-behavioral-failure",
+      "green_record": "R1-03-green",
+      "red_exit": 1,
+      "green_exit": 0
+    }
+  ],
+  "verdict": {
+    "red_gate": "pass",
+    "failures": []
+  }
+}
