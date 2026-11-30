@@ -16,7 +16,7 @@ def build_chat_prompt(user_input: str, note_content: str) -> str:
 
 
 def call_gemini(prompt: str) -> str:
-    model = genai.GenerativeModel("gemini-2.0-flash")
+    model = genai.GenerativeModel("gemini-3.8-flash")
     response = model.generate_content(prompt)
     return response.text
 
