@@ -1,0 +1,4 @@
+{
+  "target": "app01/serializers.py",
+  "tests": "app01/tests/agent/slice_01/"
+}
