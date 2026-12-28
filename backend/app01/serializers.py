@@ -36,6 +36,10 @@ class NoteSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         user_id = request.session.get('user_id') if request is not None else None
         fields['parent'].queryset = Note.objects.filter(user_id=user_id)
+        # S3-R2/S3-R5: the only user a write can name as owner is the session
+        # user. Another user's id then fails exactly like an id that matches
+        # no user (S3-R3/S3-R6).
+        fields['user'].queryset = User.objects.filter(pk=user_id)
         return fields
 
     def validate_parent(self, parent):
