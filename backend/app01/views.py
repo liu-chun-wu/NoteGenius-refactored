@@ -131,31 +131,18 @@ class NoteViewSet(viewsets.ModelViewSet):
     queryset = Note.objects.all().order_by('-created_at')
     serializer_class = NoteSerializer
 
+    # Ownership is enforced in two places, so the default perform_create,
+    # perform_update, and perform_destroy are enough:
+    # - get_queryset returns only the session user's notes, so retrieve,
+    #   update, and delete of any other note return 404 (S2, S3);
+    # - NoteSerializer accepts only the session user as `user` and only the
+    #   session user's notes as `parent` (S1, S3), so a create without a
+    #   session user, or naming anyone else, fails validation with 400.
     def get_queryset(self):
         user_id = self.request.session.get('user_id')
         if user_id:
             return Note.objects.filter(user_id=user_id).order_by('-created_at')
         return Note.objects.none()
-
-    def perform_create(self, serializer):
-        user_id = self.request.session.get('user_id')
-        if not user_id:
-            raise ValidationError("使用者未登入")
-        user = get_object_or_404(User, id=user_id)
-        serializer.save(
-            user=user)  # ✅ 改為傳 user instance，搭配 NoteSerializer 裡的 user 欄位
-
-    def perform_update(self, serializer):
-        user_id = self.request.session.get('user_id')
-        if serializer.instance.user_id != user_id:
-            raise ValidationError("無權限修改此筆記")
-        serializer.save()  # ✅ 保留原始 user 不變
-
-    def perform_destroy(self, instance):
-        user_id = self.request.session.get('user_id')
-        if instance.user_id != user_id:
-            raise ValidationError("無權限刪除此筆記")
-        instance.delete()
 
 
 class TagViewSet(viewsets.ModelViewSet):
